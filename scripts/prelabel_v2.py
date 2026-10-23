@@ -119,6 +119,10 @@ def main() -> int:
                     help="override LLM_BASE_URL")
     ap.add_argument("--concurrency", type=int, default=2)
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--max-tokens", type=int, default=4096,
+                    help="per-request generation cap (thinking included); "
+                         "normal mails need ~1.1-1.8k, runaway generations "
+                         "past this fail fast instead of pressuring VRAM")
     ap.add_argument("--category-only", action="store_true",
                     help="stop the schema after `category` (much faster); "
                          "validate against the full schema on a sample "
@@ -132,7 +136,7 @@ def main() -> int:
     schema = (category_prefix_model(taxonomy.output_model)
               if args.category_only else taxonomy.output_model)
     model = get_chat_model(
-        settings, max_tokens=settings.analyze_max_tokens,
+        settings, max_tokens=args.max_tokens,
     ).with_structured_output(schema)
 
     out_path = Path(args.output)
