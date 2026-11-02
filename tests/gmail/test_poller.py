@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from google.auth.exceptions import RefreshError
+from pydantic import TypeAdapter, ValidationError
 
 from zashiki_warasi.core.models import (
     Base,
@@ -29,7 +30,11 @@ from zashiki_warasi.gmail.exceptions import (
     HistoryExpiredError,
     MessageNotFoundError,
 )
-from zashiki_warasi.gmail.poller import Poller, tick_once
+from zashiki_warasi.gmail.poller import (
+    MAX_MESSAGE_ATTEMPTS,
+    Poller,
+    tick_once,
+)
 from zashiki_warasi.notifications.telegram import TelegramError
 
 
@@ -378,6 +383,133 @@ class TestProcessMessage:
             "msg-x"
         )
         assert poller._process_message("msg-x") is None
+
+
+# ---------- D4: poison messages ----------
+
+
+def _validation_error() -> ValidationError:
+    try:
+        TypeAdapter(int).validate_python("not an int")
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("expected a ValidationError")
+
+
+class TestPoisonMessage:
+    """A message whose LLM output never fits the schema must not block
+    the cursor forever; infrastructure errors still must."""
+
+    def _tick_until_done(self, poller, mock_client, attempts):
+        for _ in range(attempts):
+            mock_client.list_history.return_value = iter(["msg-1"])
+            try:
+                poller._run_tick(EMAIL)
+            except ValidationError:
+                pass
+
+    def test_skipped_after_max_attempts_and_cursor_advances(
+        self, mock_client, session_factory, mock_handler
+    ):
+        notifier = MagicMock()
+        poller = Poller(
+            client=mock_client,
+            session_factory=session_factory,
+            handler=mock_handler,
+            notifier=notifier,
+        )
+        _prime_state(session_factory, 500)
+        mock_client.get_message.return_value = _make_email("msg-1", 600)
+        mock_handler.side_effect = _validation_error()
+
+        for _ in range(MAX_MESSAGE_ATTEMPTS - 1):
+            mock_client.list_history.return_value = iter(["msg-1"])
+            with pytest.raises(ValidationError):
+                poller._run_tick(EMAIL)
+            assert "msg-1" not in _processed_ids(session_factory)
+            assert _read_state(session_factory).history_id == 500
+
+        mock_client.list_history.return_value = iter(["msg-1"])
+        poller._run_tick(EMAIL)
+
+        assert mock_handler.call_count == MAX_MESSAGE_ATTEMPTS
+        assert "msg-1" in _processed_ids(session_factory)
+        assert _read_state(session_factory).history_id == 600
+        notifier.send_message.assert_called_once()
+
+    def test_later_messages_processed_in_skip_tick(
+        self, poller, session_factory, mock_client, mock_handler
+    ):
+        _prime_state(session_factory, 500)
+        emails = {
+            "msg-1": _make_email("msg-1", 600),
+            "msg-2": _make_email("msg-2", 700),
+        }
+        mock_client.get_message.side_effect = lambda mid: emails[mid]
+
+        def handler(email):
+            if email.id == "msg-1":
+                raise _validation_error()
+
+        mock_handler.side_effect = handler
+        for _ in range(MAX_MESSAGE_ATTEMPTS - 1):
+            mock_client.list_history.return_value = iter(["msg-1", "msg-2"])
+            with pytest.raises(ValidationError):
+                poller._run_tick(EMAIL)
+
+        mock_client.list_history.return_value = iter(["msg-1", "msg-2"])
+        poller._run_tick(EMAIL)
+
+        assert {"msg-1", "msg-2"} <= _processed_ids(session_factory)
+        assert _read_state(session_factory).history_id == 700
+
+    def test_success_resets_attempt_count(
+        self, poller, session_factory, mock_client, mock_handler
+    ):
+        _prime_state(session_factory, 500)
+        mock_client.get_message.return_value = _make_email("msg-1", 600)
+        mock_handler.side_effect = [
+            *[_validation_error()] * (MAX_MESSAGE_ATTEMPTS - 1),
+            None,
+        ]
+        self._tick_until_done(poller, mock_client, MAX_MESSAGE_ATTEMPTS)
+
+        assert poller._message_failures == {}
+        assert "msg-1" in _processed_ids(session_factory)
+
+    def test_infrastructure_error_never_skips(
+        self, poller, session_factory, mock_client, mock_handler
+    ):
+        _prime_state(session_factory, 500)
+        mock_client.get_message.return_value = _make_email("msg-1", 600)
+        mock_handler.side_effect = RuntimeError("LLM server down")
+
+        for _ in range(MAX_MESSAGE_ATTEMPTS + 2):
+            mock_client.list_history.return_value = iter(["msg-1"])
+            with pytest.raises(RuntimeError):
+                poller._run_tick(EMAIL)
+
+        assert "msg-1" not in _processed_ids(session_factory)
+        assert _read_state(session_factory).history_id == 500
+
+    def test_telegram_error_on_skip_alert_is_swallowed(
+        self, mock_client, session_factory, mock_handler
+    ):
+        notifier = MagicMock()
+        notifier.send_message.side_effect = TelegramError("down")
+        poller = Poller(
+            client=mock_client,
+            session_factory=session_factory,
+            handler=mock_handler,
+            notifier=notifier,
+        )
+        _prime_state(session_factory, 500)
+        mock_client.get_message.return_value = _make_email("msg-1", 600)
+        mock_handler.side_effect = _validation_error()
+
+        self._tick_until_done(poller, mock_client, MAX_MESSAGE_ATTEMPTS)
+
+        assert "msg-1" in _processed_ids(session_factory)
 
 
 # ---------- graceful shutdown (stop_event) ----------

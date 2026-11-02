@@ -9,12 +9,15 @@ on LangGraph's checkpointer keyed by message_id to make this true).
 
 from __future__ import annotations
 
+import html
 import logging
 import threading
 import time
 from typing import Callable
 
 from google.auth.exceptions import RefreshError
+from langchain_core.exceptions import OutputParserException
+from pydantic import ValidationError
 from sqlalchemy.orm import sessionmaker
 
 from zashiki_warasi.core.models import GmailSyncState, ProcessedMessage
@@ -28,10 +31,22 @@ from zashiki_warasi.notifications.telegram import (
     TelegramError,
     TelegramNotifier,
 )
+from zashiki_warasi.observability.metrics import tick_messages_skipped_total
 
 logger = logging.getLogger(__name__)
 
 EmailHandler = Callable[[EmailMessage], None]
+
+# Handler failures that come from the message itself (the LLM output
+# for it does not fit the schema) rather than from infrastructure.
+# Any other exception — LLM server down, DB unreachable — keeps
+# aborting the tick so the batch retries once the dependency is back.
+_MESSAGE_ERRORS = (ValidationError, OutputParserException)
+
+# Consecutive message-level failures before the message is skipped.
+# The LLM is not deterministic, so a retry can succeed; past this, the
+# message would block the cursor (and every later message) forever.
+MAX_MESSAGE_ATTEMPTS = 3
 
 
 class Poller:
@@ -61,6 +76,9 @@ class Poller:
         # FastAPI model no request-scoped code sets it; a fresh Event
         # is fine.
         self.stop_event = stop_event or threading.Event()
+        # message_id -> consecutive message-level failures. In-process
+        # only: a restart resets the count, which just delays the skip.
+        self._message_failures: dict[str, int] = {}
 
     # ----- Public tick surface -----
 
@@ -251,9 +269,49 @@ class Poller:
         # D3: hand to handler, then record dedup.
         # Handler may be slow (LLM); keep it OUTSIDE any open transaction
         # so we don't hold a DB connection for the LLM call's duration.
-        self._handler(message)
+        try:
+            self._handler(message)
+        except _MESSAGE_ERRORS as exc:
+            attempts = self._message_failures.get(msg_id, 0) + 1
+            if attempts < MAX_MESSAGE_ATTEMPTS:
+                self._message_failures[msg_id] = attempts
+                logger.warning(
+                    f"Message {msg_id} failed ({type(exc).__name__}), "
+                    f"attempt {attempts}/{MAX_MESSAGE_ATTEMPTS}; "
+                    "retrying next tick"
+                )
+                raise
+            # D4: poison message — skip it so the cursor can move on.
+            self._message_failures.pop(msg_id, None)
+            self._skip_message(message, exc)
+            self._mark_processed(msg_id)
+            return message
+        self._message_failures.pop(msg_id, None)
         self._mark_processed(msg_id)
         return message
+
+    def _skip_message(self, message: EmailMessage, exc: Exception) -> None:
+        """Log + count + best-effort Telegram alert for a skipped
+        message, so the owner can handle it by hand."""
+        logger.error(
+            f"Skipping message {message.id} after {MAX_MESSAGE_ATTEMPTS} "
+            f"failed attempts: {type(exc).__name__}: {str(exc)[:300]}"
+        )
+        tick_messages_skipped_total.inc()
+        if self._notifier is not None:
+            try:
+                self._notifier.send_message(
+                    "⚠️ Zashiki-warasi: 有一封信處理失敗，已跳過\n\n"
+                    f"寄件者：{html.escape(message.from_address)}\n"
+                    f"主旨：{html.escape(message.subject)}\n"
+                    f"錯誤：{html.escape(type(exc).__name__)}\n\n"
+                    "請手動處理這封信。",
+                )
+            except TelegramError:
+                logger.exception(
+                    f"Failed to send Telegram alert about skipped "
+                    f"message {message.id}"
+                )
 
     def _mark_processed(self, msg_id: str) -> None:
         with self._session_factory() as session:

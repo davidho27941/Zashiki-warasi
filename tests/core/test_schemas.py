@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from zashiki_warasi.core.schemas import EmailAnalysis
+from zashiki_warasi.core.schemas import EmailAnalysis, ExpenseDraft
 
 
 def _make(importance) -> EmailAnalysis:
@@ -126,3 +126,30 @@ class TestAnalysisFailedReasons:
 
         af = AnalysisFailed(reason="prompt_too_long")
         assert af.detail is None
+
+
+class TestExpenseDraftCoercion:
+    """Off-schema LLM values are coerced, never raised: a validation
+    error aborts the poll tick (an SGD receipt once blocked it)."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("JPY", "JPY"),
+            ("SGD", "SGD"),
+            (" eur ", "EUR"),
+            ("S$", None),
+            ("新台幣", None),
+            ("USDT", None),
+            (None, None),
+        ],
+    )
+    def test_currency(self, raw, expected):
+        assert ExpenseDraft(currency=raw).currency == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("PayPay", "PayPay"), ("Apple Pay", "其他"), (None, None)],
+    )
+    def test_payment_method(self, raw, expected):
+        assert ExpenseDraft(payment_method=raw).payment_method == expected

@@ -177,7 +177,7 @@ AWS 等)、水電瓦斯電信帳單、訂閱服務扣款等。
 
 2. 任何欄位若信件未明確提及,請回傳 null,不要猜測或編造。
    唯一例外:幣別可從金額符號或上下文推斷
-   (¥/円→JPY、NT$/新台幣→TWD、$/USD→USD)。
+   (¥/円→JPY、NT$/新台幣→TWD、$/USD→USD、S$→SGD;其他用 ISO 4217 三碼)。
 
 3. transacted_at 用 ISO 8601 (YYYY-MM-DD HH:MM:SS):
    - 信件有完整日期時間→直接用

@@ -35,6 +35,7 @@ class TestContract:
     _REQUIRED_ZASHIKI_FAMILIES: set[str] = {
         "zashiki_tick_duration_seconds",
         "zashiki_tick_messages_processed",
+        "zashiki_tick_messages_skipped",
         "zashiki_tick_conflicts",
         "zashiki_tick_rebaseline",
         "zashiki_gmail_api_calls",
