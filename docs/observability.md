@@ -340,6 +340,7 @@ a metric or altering its labelset breaks dashboards + alerts. See
 | `zashiki_tick_duration_seconds` | Histogram | `outcome` (success\|error) | Wall-clock time of one `/poll` handler invocation |
 | `zashiki_tick_messages_processed_total` | Counter | — | Cumulative Gmail messages processed |
 | `zashiki_tick_conflicts_total` | Counter | — | Cumulative 409 `tick_in_flight` responses |
+| `zashiki_tick_messages_skipped_total` | Counter | — | Cumulative messages skipped after repeated deterministic handler failures (poison messages) |
 | `zashiki_tick_rebaseline_total` | Counter | — | Cumulative Gmail history rebaselines |
 | `zashiki_gmail_api_calls_total` | Counter | `operation` (history\|message_get\|attachment_get\|profile), `outcome` | Gmail API calls |
 | `zashiki_gmail_api_latency_seconds` | Histogram | `operation` | Gmail API latency |

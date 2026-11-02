@@ -140,6 +140,11 @@ tick_conflicts_total: Counter = _counter(
     "Cumulative count of POST /poll calls that returned 409 tick_in_flight "
     "because the advisory lock was already held.",
 )
+tick_messages_skipped_total: Counter = _counter(
+    "zashiki_tick_messages_skipped_total",
+    "Cumulative count of Gmail messages skipped after repeated "
+    "deterministic handler failures (poison messages).",
+)
 tick_rebaseline_total: Counter = _counter(
     "zashiki_tick_rebaseline_total",
     "Cumulative count of ticks that triggered a Gmail history rebaseline "

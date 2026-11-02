@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -269,7 +270,12 @@ def coerce_importance(value: object) -> object:
 # ----- Expense vertical -----
 
 
-Currency = Literal["JPY", "TWD", "USD"]
+# ISO 4217 code. Open-ended on purpose: a closed Literal made an
+# unlisted currency (SGD) fail ExpenseDraft validation, which raised
+# out of the poll tick and blocked every later message. JPY / TWD /
+# USD are the common cases the prompt and the Notion labels know;
+# anything else is stored as its raw code.
+Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 
 
 PaymentMethod = Literal[
@@ -307,8 +313,8 @@ class ExpenseDraft(BaseModel):
     currency: Currency | None = Field(
         default=None,
         description=(
-            "幣別。可從金額符號或上下文推斷 "
-            "(¥/円→JPY、NT$/新台幣→TWD、$/USD→USD)。"
+            "幣別,ISO 4217 三碼。可從金額符號或上下文推斷 "
+            "(¥/円→JPY、NT$/新台幣→TWD、$/USD→USD、S$→SGD)。"
         ),
     )
     transacted_at: datetime | None = Field(
@@ -340,6 +346,25 @@ class ExpenseDraft(BaseModel):
             "支付方式。null = 信件未提及;'其他' = 提及但不在白名單。"
         ),
     )
+
+    # The LLM output is not grammar-constrained, so off-schema values
+    # do arrive. Coerce them instead of failing the whole draft: a
+    # validation error here aborts the poll tick (see Poller).
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _coerce_currency(cls, value: object) -> object:
+        if isinstance(value, str):
+            code = value.strip().upper()
+            is_iso = len(code) == 3 and code.isascii() and code.isalpha()
+            return code if is_iso else None
+        return value
+
+    @field_validator("payment_method", mode="before")
+    @classmethod
+    def _coerce_payment_method(cls, value: object) -> object:
+        if isinstance(value, str) and value not in get_args(PaymentMethod):
+            return "其他"
+        return value
 
 
 class ExpenseLogged(BaseModel):

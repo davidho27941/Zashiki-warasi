@@ -325,6 +325,7 @@ helm upgrade zashiki ./deploy/helm/zashiki-warasi \
 | `zashiki_tick_duration_seconds` | Histogram | `outcome` (success\|error) | 一次 `/poll` handler 執行的 wall-clock |
 | `zashiki_tick_messages_processed_total` | Counter | — | 累計處理的 Gmail messages |
 | `zashiki_tick_conflicts_total` | Counter | — | 累計 409 `tick_in_flight` |
+| `zashiki_tick_messages_skipped_total` | Counter | — | 累計因同一封信重複失敗（確定性錯誤）而跳過的 messages |
 | `zashiki_tick_rebaseline_total` | Counter | — | 累計 Gmail history rebaseline |
 | `zashiki_gmail_api_calls_total` | Counter | `operation` (history\|message_get\|attachment_get\|profile), `outcome` | Gmail API 呼叫數 |
 | `zashiki_gmail_api_latency_seconds` | Histogram | `operation` | Gmail API 延遲 |

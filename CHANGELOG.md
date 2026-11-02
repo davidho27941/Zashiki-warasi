@@ -47,6 +47,21 @@ classification and routing do not change until the cutover.
   `email_category_current`, exact mappings only.
 - The laya super-class agreement rule applies to taxonomy v1 only.
 
+### Fixed
+
+- **One bad message no longer stalls the poller.** An SGD receipt
+  failed `ExpenseDraft` validation (currency was limited to
+  JPY / TWD / USD); the error aborted every `/poll` tick, so the cursor
+  never moved and no later mail was processed. Now:
+  - `ExpenseDraft.currency` accepts any ISO 4217 code and coerces
+    off-schema values to null; an unknown `payment_method` becomes
+    `其他`.
+  - A message whose handler keeps failing with a schema error
+    (`ValidationError` / `OutputParserException`) is skipped after 3
+    attempts, with an ERROR log, a Telegram alert and the new
+    `zashiki_tick_messages_skipped_total` counter. Infrastructure
+    errors (LLM or DB down) still abort the tick and retry.
+
 ## [1.7.0] — 2026-09-27
 
 New minor: **calendar deduplication** (issue #2). An invite →

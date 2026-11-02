@@ -36,6 +36,7 @@ from zashiki_warasi.observability.metrics import (
     tick_conflicts_total,
     tick_duration_seconds,
     tick_messages_processed_total,
+    tick_messages_skipped_total,
     tick_rebaseline_total,
     traces_dropped_total,
 )
@@ -77,6 +78,7 @@ __all__ = [
     "tick_conflicts_total",
     "tick_duration_seconds",
     "tick_messages_processed_total",
+    "tick_messages_skipped_total",
     "tick_rebaseline_total",
     "traces_dropped_total",
 ]
