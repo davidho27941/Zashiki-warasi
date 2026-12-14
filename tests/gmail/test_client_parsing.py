@@ -443,7 +443,9 @@ class TestExtractInlineIcs:
         # `_decode_body`, so Gmail's UTF-8 data wins over a Big5 label.
         vcal = _VCAL.replace("test event", "期末考說明會")
         leaves = [{
-            "mimeType": 'text/calendar; charset="big5"; method=REQUEST',
+            "mimeType": "text/calendar",
+            "headers": [{"name": "Content-Type",
+                         "value": 'text/calendar; charset="big5"; method=REQUEST'}],
             "body": {"data": _b64url(vcal)},
         }]
         assert "SUMMARY:期末考說明會" in GmailClient._extract_inline_ics(leaves)

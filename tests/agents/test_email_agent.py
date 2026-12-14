@@ -389,12 +389,14 @@ class TestLLMInvocation:
             body_plain=(
                 "\u034f\u200c\u00ad " * 50
                 + "Join&nbsp;here: https://meet.google.com/abc-defg-hij"
+                + "\nPay: https://pay.example/c?id=1&region=jp&currency=JPY"
             ),
             received_at=datetime(2026, 12, 14, tzinfo=timezone.utc),
         )
         agent.handle_email(email)
         user_content = mock_chat_model.structured.invoke.call_args.args[0][1].content
         assert "Join here: https://meet.google.com/abc-defg-hij" in user_content
+        assert "?id=1&region=jp&currency=JPY" in user_content
         assert "\u034f" not in user_content
         assert "&nbsp;" not in user_content
 

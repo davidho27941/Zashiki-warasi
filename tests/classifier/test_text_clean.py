@@ -50,6 +50,14 @@ class TestCleanText:
         raw = "a \t\u00a0 b  \r\n  \r\n\r\n\r\n c\u3000d"
         assert clean_text(raw) == "a b\n\nc d"
 
+    def test_query_string_ampersands_untouched(self):
+        # html.unescape alone would yield "®ion", "×tamp", "¤cy".
+        url = "https://x.example/j?id=1&region=jp&timestamp=5&currency=JPY"
+        assert clean_text(f"pay at {url}") == f"pay at {url}"
+
+    def test_numeric_references(self):
+        assert clean_text("caf&#233; &#x2014; ok") == "café — ok"
+
     def test_visible_text_and_urls_untouched(self):
         raw = "三井住友カード ご利用明細 https://example.jp/a?b=1"
         assert clean_text(raw) == raw

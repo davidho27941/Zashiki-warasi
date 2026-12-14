@@ -28,6 +28,10 @@ _SPACE_AROUND_NL = re.compile(r" ?\n ?")
 _BLANK_RUN = re.compile(r"\n{3,}")
 # Host, then an optional path that never ends on sentence punctuation,
 # so "see https://x.example/a, then" keeps its comma.
+# Only `;`-terminated references. `html.unescape` alone follows HTML5
+# and also expands legacy names without `;`, so a query string such as
+# `?a=1&region=jp` would turn into `?a=1®ion=jp`.
+_ENTITY = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);")
 _URL = re.compile(
     r"https?://([^/\s()<>\"'?#,;!]+?)"
     r"(?:[/?#][^\s()<>\"']*?)?"
@@ -39,7 +43,7 @@ def clean_text(text: str) -> str:
     """Drop invisible characters, unescape HTML entities, collapse
     horizontal whitespace to one space and blank-line runs to one
     blank line. Visible characters and URLs are left untouched."""
-    text = html.unescape(text)
+    text = _ENTITY.sub(lambda m: html.unescape(m.group()), text)
     text = _INVISIBLE.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _HSPACE.sub(" ", text)

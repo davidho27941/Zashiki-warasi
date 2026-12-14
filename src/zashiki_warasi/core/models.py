@@ -163,9 +163,10 @@ class LayaShadowPrediction(Base):
     `email_analyses` table stores no email text and rows here must be
     self-contained `(input, prediction)` samples.
 
-    `laya_model_ver` is derived (`{semantic}-{sha1(questions_dict)[:8]}`)
-    so any questions-dict edit automatically starts a fresh comparison
-    series under the (message_id, laya_model_ver) uniqueness — old rows
+    `laya_model_ver` is derived
+    (`{semantic}-{sha1(questions_dict)[:8]}-in{CLASSIFIER_INPUT_VERSION}`)
+    so any questions-dict or input-building change automatically starts
+    a fresh comparison series under the (message_id, laya_model_ver) uniqueness — old rows
     stay queryable for cross-version analysis.
 
     `laya_alternates` is JSONB on Postgres (prod + PG-backed tests) and
