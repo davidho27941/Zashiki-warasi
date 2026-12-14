@@ -15,6 +15,11 @@ model label to the browser — blindness is enforced server-side.
 every record; import with `import_human_labels.py --taxonomy-version`
 matching it. Default `v1` keeps the CLI's 16-category menu.
 
+`--exclude-ids FILE` hides the listed message_ids (JSONL with
+`message_id`, or one id per line) — e.g. the rows whose text is
+unreadable until openspec fix-classifier-input-text rebuilds them
+(`scripts/flag_affected_inputs.py` writes that list).
+
 Verdicts append to --output in the CLI's record format, so the CLI and
 the web UI can share one output file and resume each other. "Undo"
 re-labels by appending a newer record for the same message_id —
@@ -52,6 +57,19 @@ def _load_done(path: str) -> set[str]:
     except FileNotFoundError:
         pass
     return done
+
+
+def load_ids(path: str) -> set[str]:
+    """Message ids from a JSONL file (`message_id` key) or one per line."""
+    ids: set[str] = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            ids.add(json.loads(line)["message_id"]
+                    if line.startswith("{") else line)
+    return ids
 
 
 def make_handler(rows: dict[str, dict], order: list[str], output: str,
@@ -147,6 +165,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--taxonomy", choices=sorted(CATEGORIES_BY_VERSION),
                     default="v1", help="category vocabulary to label with")
+    ap.add_argument("--exclude-ids", default=None,
+                    help="hide these message_ids (JSONL or one per line)")
     args = ap.parse_args()
 
     rows: dict[str, dict] = {}
@@ -155,6 +175,12 @@ def main() -> int:
             if line.strip():
                 row = json.loads(line)
                 rows[row["message_id"]] = row
+    excluded = 0
+    if args.exclude_ids:
+        hidden = load_ids(args.exclude_ids) & set(rows)
+        for mid in hidden:
+            del rows[mid]
+        excluded = len(hidden)
     order = list(rows)
     random.Random(args.seed).shuffle(order)
 
@@ -173,7 +199,7 @@ def main() -> int:
         return 1
     done = len(_load_done(args.output) & set(rows))
     print(f"taxonomy {args.taxonomy}: {len(rows)} rows "
-          f"({done} already labeled) → "
+          f"({done} already labeled, {excluded} excluded) → "
           f"http://127.0.0.1:{args.port}   (Ctrl-C to stop)")
     try:
         server.serve_forever()
