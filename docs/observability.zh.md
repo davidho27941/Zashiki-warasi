@@ -329,6 +329,7 @@ helm upgrade zashiki ./deploy/helm/zashiki-warasi \
 | `zashiki_tick_rebaseline_total` | Counter | — | 累計 Gmail history rebaseline |
 | `zashiki_gmail_api_calls_total` | Counter | `operation` (history\|message_get\|attachment_get\|profile), `outcome` | Gmail API 呼叫數 |
 | `zashiki_gmail_api_latency_seconds` | Histogram | `operation` | Gmail API 延遲 |
+| `zashiki_gmail_body_decode_total` | Counter | `step` (utf8\|declared\|best_effort) | 信件內文解碼數,依成功的解碼步驟分。`best_effort` 代表有位元組被換成 `�`(同時有一筆 WARNING log 記錄字集);若持續出現就值得查 |
 | `zashiki_llm_calls_total` | Counter | `node` (analyze\|expense_extract), `outcome` | LLM 呼叫數 |
 | `zashiki_llm_latency_seconds` | Histogram | `node` | LLM 延遲 |
 | `zashiki_telegram_send_total` | Counter | `outcome` | Telegram 送信次數 |

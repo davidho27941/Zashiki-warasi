@@ -344,6 +344,7 @@ a metric or altering its labelset breaks dashboards + alerts. See
 | `zashiki_tick_rebaseline_total` | Counter | — | Cumulative Gmail history rebaselines |
 | `zashiki_gmail_api_calls_total` | Counter | `operation` (history\|message_get\|attachment_get\|profile), `outcome` | Gmail API calls |
 | `zashiki_gmail_api_latency_seconds` | Histogram | `operation` | Gmail API latency |
+| `zashiki_gmail_body_decode_total` | Counter | `step` (utf8\|declared\|best_effort) | Body parts decoded, by the decode step that succeeded. `best_effort` means some bytes became `�` (a WARNING log carries the charset); a steady non-zero rate is worth a look |
 | `zashiki_llm_calls_total` | Counter | `node` (analyze\|expense_extract), `outcome` | LLM invocations |
 | `zashiki_llm_latency_seconds` | Histogram | `node` | LLM latency |
 | `zashiki_telegram_send_total` | Counter | `outcome` | Telegram alert dispatches |

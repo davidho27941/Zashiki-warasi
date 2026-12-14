@@ -46,9 +46,23 @@ classification and routing do not change until the cutover.
 - `backfill_training_pairs.py` reads labels from
   `email_category_current`, exact mappings only.
 - The laya super-class agreement rule applies to taxonomy v1 only.
+- **Classifier input v2** (`CLASSIFIER_INPUT_VERSION=2`, issue #11):
+  before the 1500-char cap the body is cleaned (invisible preheader
+  characters removed, HTML entities unescaped, whitespace collapsed)
+  and URLs are reduced to `(host)`. The analyze LLM gets the same
+  cleaning but keeps full URLs. `laya_model_ver` gains an `-in2`
+  suffix, so the shadow comparison starts a new series on deploy.
 
 ### Fixed
 
+- **Garbled mail bodies** (issue #11). Gmail's `format=full` body data
+  is already UTF-8, but its part header keeps the original charset;
+  decoding with that label turned Japanese mail (e.g. SMBC card
+  notices) into runs of `�` and Big5 mail into wrong characters. Bodies
+  are now decoded UTF-8 first, then by the declared charset (mapped to
+  its superset, unknown labels → UTF-8), then best effort. New counter
+  `zashiki_gmail_body_decode_total{step}`; a `best_effort` decode logs
+  a WARNING.
 - **One bad message no longer stalls the poller.** An SGD receipt
   failed `ExpenseDraft` validation (currency was limited to
   JPY / TWD / USD); the error aborted every `/poll` tick, so the cursor

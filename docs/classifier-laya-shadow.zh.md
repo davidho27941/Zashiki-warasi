@@ -60,12 +60,16 @@ Kill switch:`LAYA_SHADOW_ENABLED=0`(預設)或 `LAYA_BASE_URL`
 開機時 pod 會印一行確認 flag 生效:
 
 ```
-laya shadow enabled: endpoint=... model_ver=laya-zashiki-v1-e44b310a
+laya shadow enabled: endpoint=... model_ver=laya-zashiki-v1-e44b310a-in2
 ```
 
-`-e44b310a` 後綴是 `sha1(questions dict 位元組)[:8]`——questions
+`-e44b310a` 是 `sha1(questions dict 位元組)[:8]`——questions
 ConfigMap 任何修改都會自動轉版 `laya_model_ver`,在
 `UNIQUE(message_id, laya_model_ver)` 之下開一條新的比對序列。
+`-in2` 是 `CLASSIFIER_INPUT_VERSION`(`classifier/truncation.py`):
+輸入文字的組法(fallback 順序、清理、截斷長度)一改就加一,序列也
+一樣會斷開。第 2 版(issue #11)在截斷前清理內文並縮短網址;
+該次部署前後的 agreement 請當成兩條序列分開比較。
 
 ### Timeout 為什麼是 5 秒
 
@@ -116,7 +120,8 @@ GROUP BY 1, 2 ORDER BY 3 DESC;
    字串相等。資料列與 agreement 指標都帶 `taxonomy_version` /
    `taxonomy`,查詢時請以它過濾,避免 v1、v2 混在一起。
 2. **截斷混淆因子**:LLM 看整封信;laya 只看 `subject + body`
-   截到 1500 字(`classifier/truncation.py`,快照存在
+   清理後(隱形字元、HTML entity、網址縮成 `(host)`)截到 1500 字
+   (`classifier/truncation.py`,快照存在
    `input_text`)。長信上的分歧可能是資訊差,不是模型差。
 3. **LangGraph resume 缺口**:分析失敗、事後 resume 的信**沒有**
    影子 row——hook 掛在 `_analyze` 的成功尾端。這是預期行為,

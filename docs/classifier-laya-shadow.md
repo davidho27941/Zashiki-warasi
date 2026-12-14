@@ -64,13 +64,18 @@ network, the DB, or the metrics registry.
 On boot the pod logs one line proving the flag landed:
 
 ```
-laya shadow enabled: endpoint=... model_ver=laya-zashiki-v1-e44b310a
+laya shadow enabled: endpoint=... model_ver=laya-zashiki-v1-e44b310a-in2
 ```
 
-The `-e44b310a` suffix is `sha1(questions-dict bytes)[:8]` — any edit
+The `-e44b310a` part is `sha1(questions-dict bytes)[:8]` — any edit
 to the questions ConfigMap rotates `laya_model_ver` automatically and
 starts a fresh comparison series under the
-`UNIQUE(message_id, laya_model_ver)` constraint.
+`UNIQUE(message_id, laya_model_ver)` constraint. The `-in2` part is
+`CLASSIFIER_INPUT_VERSION` (`classifier/truncation.py`): any change to
+how the input text is built (fallback chain, cleaning, cap) bumps it
+and breaks the series the same way. Version 2 (issue #11) cleans the
+body and shortens URLs before the cap; compare agreement before and
+after that deploy as two separate series.
 
 ### Timeout: why 5 s
 
@@ -125,7 +130,8 @@ data at any threshold without re-calling the model.
    equality. Rows and the agreement metric carry `taxonomy_version` /
    `taxonomy` — filter on it so v1 and v2 series never mix.
 2. **Truncation confound**: the LLM sees the full email; laya sees
-   `subject + body` capped at 1500 chars (`classifier/truncation.py`,
+   `subject + body` cleaned (invisible characters, entities, URLs →
+   `(host)`) and capped at 1500 chars (`classifier/truncation.py`,
    snapshotted in `input_text`). A disagreement on a long email may
    be an information gap, not a model gap.
 3. **LangGraph-resume gap**: emails that fail analysis and are
