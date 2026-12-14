@@ -34,6 +34,7 @@ from zashiki_warasi.calendar.client import GoogleCalendarClient
 from zashiki_warasi.classifier import classification_store
 from zashiki_warasi.classifier.laya_shadow_client import LayaShadowClient
 from zashiki_warasi.classifier.taxonomy import get_taxonomy
+from zashiki_warasi.classifier.text_clean import clean_text
 from zashiki_warasi.core.config import CalendarSettings, TaxonomySettings
 from zashiki_warasi.agents.verticals.html_text import html_to_text
 from zashiki_warasi.core.config import LLMSettings
@@ -329,6 +330,9 @@ class EmailAgent:
                 or email.snippet
                 or ""
             )
+            # Invisible padding / literal entities only — URLs stay
+            # whole for the calendar and expense verticals.
+            body = clean_text(body)
             user_text = (
                 f"From: {email.from_address}\n"
                 f"Subject: {email.subject}\n"

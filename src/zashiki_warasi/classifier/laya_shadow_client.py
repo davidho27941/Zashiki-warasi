@@ -29,7 +29,10 @@ from zashiki_warasi.classifier.question import (
     is_agreement,
     load_questions_file,
 )
-from zashiki_warasi.classifier.truncation import build_classifier_input
+from zashiki_warasi.classifier.truncation import (
+    CLASSIFIER_INPUT_VERSION,
+    build_classifier_input,
+)
 from zashiki_warasi.core.config import LayaSettings, TaxonomySettings
 from zashiki_warasi.core.models import LayaShadowPrediction
 from zashiki_warasi.core.schemas import EmailMessage
@@ -71,7 +74,10 @@ class LayaShadowClient:
         )
         self._question = question
         self._zh_by_en = zh_by_en
-        self.model_ver = f"{self._settings.semantic_ver}-{dict_hash8}"
+        self.model_ver = (
+            f"{self._settings.semantic_ver}-{dict_hash8}"
+            f"-in{CLASSIFIER_INPUT_VERSION}"
+        )
         self._endpoint = (
             self._settings.base_url.rstrip("/") + "/v1/systemone"
         )
