@@ -164,6 +164,15 @@ gmail_api_latency_seconds: Histogram = _histogram(
     labelnames=("operation",),
 )
 
+# Body decoding (openspec fix-classifier-input-text). `step` is which
+# rule decoded a text part: utf8 (Gmail's transcoded data, the normal
+# case) / declared (the part's charset label) / best_effort (lossy).
+gmail_body_decode_total: Counter = _counter(
+    "zashiki_gmail_body_decode_total",
+    "Cumulative Gmail text parts decoded, by decode step.",
+    labelnames=("step",),
+)
+
 # LLM adapter. `node` is the calling LangGraph node
 # (analyze / expense_extract / expense_resolve); `outcome` is success or error.
 llm_calls_total: Counter = _counter(

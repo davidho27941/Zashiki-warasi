@@ -40,6 +40,8 @@ class TestContract:
         "zashiki_tick_rebaseline",
         "zashiki_gmail_api_calls",
         "zashiki_gmail_api_latency_seconds",
+        # fix-classifier-input-text
+        "zashiki_gmail_body_decode",
         "zashiki_llm_calls",
         "zashiki_llm_latency_seconds",
         "zashiki_telegram_send",

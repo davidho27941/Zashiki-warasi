@@ -11,7 +11,8 @@ from datetime import timezone
 
 import pytest
 
-from zashiki_warasi.gmail.client import GmailClient
+from zashiki_warasi.gmail.client import GmailClient, decode_text
+from zashiki_warasi.observability.metrics import REGISTRY
 
 
 def _b64url(text: str) -> str:
@@ -159,6 +160,75 @@ class TestDecodeBody:
         part = {"headers": []}
         out = GmailClient._decode_body(data, part)
         assert "abc" in out  # replacement char + abc
+
+
+def _iso2022jp_with_nec_circled_one() -> bytes:
+    # NEC row-13 `①` (JIS 0x2D21) inside ISO-2022-JP — Python's
+    # iso2022 codecs reject it.
+    raw = "日本語".encode("iso2022_jp")
+    return raw[:-3] + b"-!" + raw[-3:]
+
+
+class TestDecodeText:
+    """openspec fix-classifier-input-text D1/D2: Gmail's `format=full`
+    data is UTF-8 whatever the label says; the label is a fallback."""
+
+    @pytest.mark.parametrize("label", [
+        "iso-2022-jp", "ISO-2022-JP", "big5", "shift_jis", "euc-kr", None,
+    ])
+    def test_utf8_data_wins_over_any_label(self, label):
+        # Issue #11: Gmail transcodes to UTF-8 but keeps the label.
+        assert decode_text("日本語と繁體中文".encode(), label) == (
+            "日本語と繁體中文", "utf8")
+
+    @pytest.mark.parametrize(("text", "codec", "label"), [
+        ("日本語です", "iso2022_jp", "iso-2022-jp"),
+        ("お知らせ①②", "cp932", "shift_jis"),
+        ("お知らせ", "euc_jp", "euc-jp"),
+        ("臺灣銀行通知", "big5", "big5"),
+        ("中国银行通知", "gb2312", "gb2312"),
+        ("中國銀行通知€", "gb18030", "gb18030"),
+        ("안내 메일", "euc_kr", "euc-kr"),
+        ("Café “quoted”", "cp1252", "iso-8859-1"),
+    ])
+    def test_correctly_declared_legacy_charsets(self, text, codec, label):
+        assert decode_text(text.encode(codec), label) == (text, "declared")
+
+    def test_cp1252_undefined_byte_does_not_fail(self):
+        assert decode_text(b"\x81abc", "iso-8859-1") == ("\x81abc", "declared")
+
+    @pytest.mark.parametrize("label", [
+        "undefined", "unicode_escape", "idna", "unknown-8bit", "x-nonsense",
+    ])
+    def test_unknown_or_hazardous_label_falls_back_to_utf8(self, label):
+        assert decode_text(b"plain ascii", label) == ("plain ascii", "declared")
+
+    def test_one_bad_byte_in_mislabeled_utf8_costs_one_char(self):
+        raw = ("あ" * 200).encode()
+        raw = raw[:99] + b"\xff" + raw[99:]  # on a character boundary
+        text, step = decode_text(raw, "iso-2022-jp")
+        assert step == "best_effort"
+        assert text.count("\ufffd") == 1
+        assert text.replace("\ufffd", "") == "あ" * 200
+
+    def test_iso2022jp_vendor_extension_stays_readable(self):
+        text, step = decode_text(_iso2022jp_with_nec_circled_one(),
+                                 "ISO-2022-JP")
+        assert step == "best_effort"
+        assert text.startswith("日本語")
+        assert "\x1b" not in text  # never the raw escape sequences
+
+    def test_decode_body_counts_step(self):
+        def count(step):
+            return REGISTRY.get_sample_value(
+                "zashiki_gmail_body_decode_total", {"step": step}) or 0.0
+
+        before = count("utf8")
+        part = {"headers": [{"name": "Content-Type",
+                             "value": 'text/plain; charset="iso-2022-jp"'}]}
+        data = base64.urlsafe_b64encode("お知らせ".encode()).decode()
+        assert GmailClient._decode_body(data, part) == "お知らせ"
+        assert count("utf8") == before + 1
 
 
 # --- _extract_attachments ---
@@ -367,6 +437,16 @@ class TestExtractInlineIcs:
         out = GmailClient._extract_inline_ics(leaves)
         assert out is not None
         assert "UID:real-uid@google.com" in out
+
+    def test_mislabeled_utf8_ics_decodes_cleanly(self):
+        # openspec fix-classifier-input-text 3.4: the inline .ics shares
+        # `_decode_body`, so Gmail's UTF-8 data wins over a Big5 label.
+        vcal = _VCAL.replace("test event", "期末考說明會")
+        leaves = [{
+            "mimeType": 'text/calendar; charset="big5"; method=REQUEST',
+            "body": {"data": _b64url(vcal)},
+        }]
+        assert "SUMMARY:期末考說明會" in GmailClient._extract_inline_ics(leaves)
 
     def test_mime_params_and_case_tolerated(self):
         leaves = [{
