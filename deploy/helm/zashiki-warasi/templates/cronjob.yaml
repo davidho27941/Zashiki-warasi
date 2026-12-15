@@ -6,6 +6,7 @@ metadata:
     {{- include "zashiki-warasi.labels" . | nindent 4 }}
 spec:
   schedule: {{ .Values.cronjob.schedule | quote }}
+  suspend: {{ .Values.cronjob.suspend | default false }}
   successfulJobsHistoryLimit: {{ .Values.cronjob.successfulJobsHistoryLimit }}
   failedJobsHistoryLimit: {{ .Values.cronjob.failedJobsHistoryLimit }}
   # concurrencyPolicy: Forbid ensures k8s doesn't spawn a second pod

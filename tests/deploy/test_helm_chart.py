@@ -419,6 +419,10 @@ class TestPollCronJob:
         assert "-m 170 " in _render()
         assert "-m 90 " in _render(**{"cronjob.requestTimeoutSeconds": 90})
 
+    def test_suspend_default_and_override(self):
+        assert "  suspend: false" in _render()
+        assert "  suspend: true" in _render(**{"cronjob.suspend": "true"})
+
     def test_409_and_2xx_exit_zero(self):
         out = _render()
         assert 'case "$code" in 2??|409) exit 0 ;; *) exit 1 ;; esac' in out
