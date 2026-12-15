@@ -82,3 +82,32 @@ class TestLoadIds:
         path = tmp_path / "ids.txt"
         path.write_text("a\n b \n\n")
         assert web.load_ids(str(path)) == {"a", "b"}
+
+
+class TestRequeue:
+    """fix-classifier-input-text D6: a requeued id is done only once it
+    has a verdict given on the rebuilt (_r2) text."""
+
+    def _write(self, path, *records):
+        path.write_text("".join(json.dumps(r) + "\n" for r in records))
+
+    def test_old_verdict_does_not_count_for_requeued_id(self, tmp_path):
+        out = tmp_path / "verified.jsonl"
+        self._write(out, {"message_id": "a", "verified": "行銷"},
+                    {"message_id": "b", "verified": "行銷"})
+        assert web._load_done(str(out), frozenset({"a"})) == {"b"}
+
+    def test_versioned_verdict_completes_requeued_id(self, tmp_path):
+        out = tmp_path / "verified.jsonl"
+        self._write(out, {"message_id": "a", "verified": "行銷"},
+                    {"message_id": "a", "verified": "內容電子報",
+                     "input_version": 2})
+        assert web._load_done(str(out), frozenset({"a"})) == {"a"}
+
+    def test_no_requeue_keeps_old_behavior(self, tmp_path):
+        out = tmp_path / "verified.jsonl"
+        self._write(out, {"message_id": "a", "verified": "行銷"})
+        assert web._load_done(str(out)) == {"a"}
+
+    def test_input_version_passes_through_to_record(self):
+        assert "input_version" in web.PASSTHROUGH
