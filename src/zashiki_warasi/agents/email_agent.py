@@ -335,7 +335,7 @@ class EmailAgent:
             body = clean_text(body)
             user_text = (
                 f"From: {email.from_address}\n"
-                f"Subject: {email.subject}\n"
+                f"Subject: {clean_text(email.subject)}\n"
                 f"Date: {email.received_at.isoformat()}\n"
                 f"\n"
                 f"{body}"

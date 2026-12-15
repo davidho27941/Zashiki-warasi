@@ -17,6 +17,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from zashiki_warasi.classifier.truncation import CLASSIFIER_INPUT_VERSION
 from zashiki_warasi.classifier.laya_shadow_client import LayaShadowClient
 from zashiki_warasi.core.config import LayaSettings
 from zashiki_warasi.core.models import Base, LayaShadowPrediction
@@ -130,7 +131,7 @@ class TestSuccessPath:
             assert row.input_text.startswith("測試")
             assert row.laya_model_ver.startswith("test-v1-")
             # fix-classifier-input-text D5: input version rotates the series.
-            assert row.laya_model_ver.endswith("-in2")
+            assert row.laya_model_ver.endswith(f"-in{CLASSIFIER_INPUT_VERSION}")
             assert row.laya_alternates[0]["cat"] == "廣告"
             assert row.taxonomy_version == "v1"
 

@@ -38,8 +38,9 @@ CLASSIFIER_BODY_PREFIX_CHARS: int = 1500
 # cap. The shadow client appends `-in{N}` to `laya_model_ver`, so a bump
 # opens a new comparison series; rebuilt relabel data records it as
 # `input_version`. 2 = clean_text + shorten_urls before the cap
-# (openspec fix-classifier-input-text).
-CLASSIFIER_INPUT_VERSION: int = 2
+# (openspec fix-classifier-input-text). 3 = clean_text also drops
+# table residue lines (`---|---`, `| |`), and the subject is cleaned too.
+CLASSIFIER_INPUT_VERSION: int = 3
 
 
 def build_classifier_input(email: EmailMessage) -> str:
@@ -47,7 +48,7 @@ def build_classifier_input(email: EmailMessage) -> str:
 
     `f"{subject}\\n\\n{body_prefix}"` — body via the analyze path's
     fallback chain, then `clean_text` and `shorten_urls`, then capped at
-    `CLASSIFIER_BODY_PREFIX_CHARS`. When the cleaned body is empty, the
+    `CLASSIFIER_BODY_PREFIX_CHARS`; the subject goes through `clean_text`. When the cleaned body is empty, the
     subject alone is returned (no dangling separator). Deterministic:
     same EmailMessage → same string.
     """
@@ -58,6 +59,7 @@ def build_classifier_input(email: EmailMessage) -> str:
         or ""
     )
     prefix = shorten_urls(clean_text(body))[:CLASSIFIER_BODY_PREFIX_CHARS]
+    subject = clean_text(email.subject)
     if not prefix:
-        return email.subject
-    return f"{email.subject}\n\n{prefix}"
+        return subject
+    return f"{subject}\n\n{prefix}"

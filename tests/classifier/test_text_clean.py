@@ -63,6 +63,34 @@ class TestCleanText:
         assert clean_text(raw) == raw
 
 
+class TestTableResidue:
+    """Input v3: html2text's Markdown tables from layout HTML."""
+
+    def test_rule_and_empty_cell_lines_dropped(self):
+        raw = "Title\n---\n| |\n---\n|\n---\n| We are here to help.\n---\n|"
+        assert clean_text(raw) == "Title\nWe are here to help."
+
+    def test_data_table_keeps_cell_separators(self):
+        raw = "Item| Price  \n---|---  \nCoffee| ¥450\n:--|--:\nTotal| ¥1,198"
+        assert clean_text(raw) == "Item| Price\nCoffee| ¥450\nTotal| ¥1,198"
+
+    def test_dashes_inside_text_untouched(self):
+        raw = "a-b -- c | d"
+        assert clean_text(raw) == raw
+
+    def test_html_layout_table_through_classifier_input(self):
+        html = ("<table><tr><td><img src=x></td></tr>"
+                "<tr><td><p>Everyday banking made easier</p></td></tr>"
+                "<tr><td><table><tr><td>Log in</td><td>Ask away</td></tr>"
+                "</table></td></tr></table>")
+        email = _email("")
+        email = email.model_copy(update={"body_plain": None, "body_html": html})
+        body = build_classifier_input(email).split("\n\n", 1)[1]
+        assert "Everyday banking made easier" in body
+        assert "Log in| Ask away" in body
+        assert not any(set(line) <= set(" |:-") for line in body.split("\n"))
+
+
 class TestShortenUrls:
     def test_tracking_url_reduced_to_host(self):
         assert shorten_urls(f"Enroll ({_TRACKING})") == (
@@ -73,9 +101,9 @@ class TestShortenUrls:
             "see (example.com:8080), then")
 
 
-class TestClassifierInputV2:
+class TestClassifierInput:
     def test_version_pinned(self):
-        assert CLASSIFIER_INPUT_VERSION == 2
+        assert CLASSIFIER_INPUT_VERSION == 3
 
     def test_preheader_padding_does_not_consume_budget(self):
         out = build_classifier_input(
@@ -94,6 +122,11 @@ class TestClassifierInputV2:
         out = build_classifier_input(_email(_PAD + "字" * 5000))
         body = out.split("\n\n", 1)[1]
         assert body == "字" * CLASSIFIER_BODY_PREFIX_CHARS
+
+    def test_subject_cleaned(self):
+        email = _email("body").model_copy(
+            update={"subject": "Sale\u200b&amp;\u200dmore"})
+        assert build_classifier_input(email).startswith("Sale&more\n\n")
 
     def test_all_invisible_body_yields_subject_only(self):
         assert build_classifier_input(_email(_PAD)) == "Weekly picks"
