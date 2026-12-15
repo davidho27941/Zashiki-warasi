@@ -15,6 +15,17 @@ model label to the browser — blindness is enforced server-side.
 every record; import with `import_human_labels.py --taxonomy-version`
 matching it. Default `v1` keeps the CLI's 16-category menu.
 
+`--exclude-ids FILE` hides the listed message_ids (JSONL with
+`message_id`, or one id per line) — e.g. the rows whose text is
+unreadable until openspec fix-classifier-input-text rebuilds them
+(`scripts/flag_affected_inputs.py` writes that list).
+
+`--requeue-ids FILE` puts already-labeled ids back in the queue (the
+rows rebuilt by `rebuild_classifier_inputs.py`; pass the `_r2` input).
+A requeued id counts as done only once it has a verdict stamped with an
+`input_version`, i.e. one given on the rebuilt text. The earlier
+verdict stays in the file, so earlier-vs-later flips can be measured.
+
 Verdicts append to --output in the CLI's record format, so the CLI and
 the web UI can share one output file and resume each other. "Undo"
 re-labels by appending a newer record for the same message_id —
@@ -37,25 +48,44 @@ from label_review import HOTKEYS
 
 from zashiki_warasi.core.schemas import CATEGORIES_BY_VERSION
 
-PASSTHROUGH = ("laya_category", "laya_confidence", "bucket")
+PASSTHROUGH = ("laya_category", "laya_confidence", "bucket", "input_version")
 # v1 had no home for job mail; v2 has 職涯, so only 不確定 remains.
 FLAGS_BY_VERSION = {"v1": ("求職", "不確定"), "v2": ("不確定",)}
 
 
-def _load_done(path: str) -> set[str]:
+def _load_done(path: str, requeue: frozenset[str] = frozenset()) -> set[str]:
+    """Ids with a verdict. A requeued id needs a verdict carrying
+    `input_version` (given on the rebuilt text); older ones don't count."""
     done: set[str] = set()
     try:
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
-                    done.add(json.loads(line)["message_id"])
+                    rec = json.loads(line)
+                    mid = rec["message_id"]
+                    if mid not in requeue or rec.get("input_version") is not None:
+                        done.add(mid)
     except FileNotFoundError:
         pass
     return done
 
 
+def load_ids(path: str) -> set[str]:
+    """Message ids from a JSONL file (`message_id` key) or one per line."""
+    ids: set[str] = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            ids.add(json.loads(line)["message_id"]
+                    if line.startswith("{") else line)
+    return ids
+
+
 def make_handler(rows: dict[str, dict], order: list[str], output: str,
-                 taxonomy: str = "v1"):
+                 taxonomy: str = "v1",
+                 requeue: frozenset[str] = frozenset()):
     categories = CATEGORIES_BY_VERSION[taxonomy]
     flags_allowed = FLAGS_BY_VERSION[taxonomy]
 
@@ -79,7 +109,7 @@ def make_handler(rows: dict[str, dict], order: list[str], output: str,
             if self.path == "/":
                 self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             elif self.path == "/api/state":
-                done = _load_done(output)
+                done = _load_done(output, requeue)
                 pending = [
                     # Blind: only the text the human needs — no labels.
                     {"message_id": m,
@@ -147,6 +177,10 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--taxonomy", choices=sorted(CATEGORIES_BY_VERSION),
                     default="v1", help="category vocabulary to label with")
+    ap.add_argument("--exclude-ids", default=None,
+                    help="hide these message_ids (JSONL or one per line)")
+    ap.add_argument("--requeue-ids", default=None,
+                    help="re-label these ids on the rebuilt (_r2) input")
     args = ap.parse_args()
 
     rows: dict[str, dict] = {}
@@ -155,13 +189,29 @@ def main() -> int:
             if line.strip():
                 row = json.loads(line)
                 rows[row["message_id"]] = row
+    excluded = 0
+    if args.exclude_ids:
+        hidden = load_ids(args.exclude_ids) & set(rows)
+        for mid in hidden:
+            del rows[mid]
+        excluded = len(hidden)
+    requeue: frozenset[str] = frozenset()
+    if args.requeue_ids:
+        requeue = frozenset(load_ids(args.requeue_ids) & set(rows))
+        unversioned = [m for m in requeue
+                       if rows[m].get("input_version") is None]
+        if unversioned:
+            print(f"--requeue-ids needs the rebuilt input: {len(unversioned)} "
+                  f"requeued rows have no input_version (pass the _r2 file)",
+                  file=sys.stderr)
+            return 2
     order = list(rows)
     random.Random(args.seed).shuffle(order)
 
     try:
         server = HTTPServer(("127.0.0.1", args.port),
                             make_handler(rows, order, args.output,
-                                         args.taxonomy))
+                                         args.taxonomy, requeue))
     except OSError as exc:
         if exc.errno != errno.EADDRINUSE:
             raise
@@ -171,9 +221,10 @@ def main() -> int:
               f"Two instances on one --output would interleave writes.",
               file=sys.stderr)
         return 1
-    done = len(_load_done(args.output) & set(rows))
+    done = len(_load_done(args.output, requeue) & set(rows))
     print(f"taxonomy {args.taxonomy}: {len(rows)} rows "
-          f"({done} already labeled) → "
+          f"({done} already labeled, {excluded} excluded, "
+          f"{len(requeue)} requeued) → "
           f"http://127.0.0.1:{args.port}   (Ctrl-C to stop)")
     try:
         server.serve_forever()
