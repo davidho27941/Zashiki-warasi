@@ -75,6 +75,12 @@ classification and routing do not change until the cutover.
     attempts, with an ERROR log, a Telegram alert and the new
     `zashiki_tick_messages_skipped_total` counter. Infrastructure
     errors (LLM or DB down) still abort the tick and retry.
+- **Poll CronJob no longer reports false failures.** A tick with expense
+  mail can run past 60 s (two LLM calls per message); `curl -m 55` gave
+  up and the Job failed although the tick finished server-side, and the
+  next minute's call got 409 from the single-flight lock and failed
+  too. The timeout is now `cronjob.requestTimeoutSeconds` (default
+  170), and 409 exits 0.
 
 ## [1.7.0] — 2026-09-27
 

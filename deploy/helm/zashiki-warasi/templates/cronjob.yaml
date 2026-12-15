@@ -37,10 +37,18 @@ spec:
                       name: {{ include "zashiki-warasi.fullname" . }}
                       key: HTTP_API_KEY
                       optional: true
+              # A tick that handles expense mail runs two LLM calls per
+              # message, so a busy tick can pass 60 s. The server finishes
+              # the tick even if curl gives up, so the timeout only has to
+              # outlast a normal busy tick; Forbid skips the next minute
+              # meanwhile. 409 (another tick holds the advisory lock) is
+              # the single-flight guard working, not a failure.
               command:
                 - /bin/sh
                 - -c
-                - >-
-                  curl -fsS -m 55 -w '%{http_code}\n'
-                  -X POST http://{{ include "zashiki-warasi.fullname" . }}:8080/poll
-                  ${HTTP_API_KEY:+-H "X-API-Key: ${HTTP_API_KEY}"}
+                - |-
+                  code=$(curl -sS -m {{ .Values.cronjob.requestTimeoutSeconds }} -o /dev/null -w '%{http_code}' \
+                    -X POST http://{{ include "zashiki-warasi.fullname" . }}:8080/poll \
+                    ${HTTP_API_KEY:+-H "X-API-Key: ${HTTP_API_KEY}"})
+                  echo "$code"
+                  case "$code" in 2??|409) exit 0 ;; *) exit 1 ;; esac

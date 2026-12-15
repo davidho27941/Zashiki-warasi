@@ -409,3 +409,17 @@ class TestLayaClassifierChart:
     def test_thread_cap_env_present(self):
         out = self._render_laya()
         assert "LAYA_THREADS" in out
+
+
+class TestPollCronJob:
+    """Busy ticks outlast 55 s and 409 is the single-flight guard; the
+    poll job must fail only on real errors."""
+
+    def test_timeout_default_and_override(self):
+        assert "-m 170 " in _render()
+        assert "-m 90 " in _render(**{"cronjob.requestTimeoutSeconds": 90})
+
+    def test_409_and_2xx_exit_zero(self):
+        out = _render()
+        assert 'case "$code" in 2??|409) exit 0 ;; *) exit 1 ;; esac' in out
+        assert "curl -fsS" not in out
