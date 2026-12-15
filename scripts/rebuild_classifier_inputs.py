@@ -4,7 +4,9 @@ fix-classifier-input-text, D5 / task 7.1).
 Re-fetches every message in the test candidates and the train corpus
 from Gmail (read-only), rebuilds `input_text` with the current
 `build_classifier_input` (UTF-8-first decoding + input v2 cleaning),
-and writes `<name>_r2.jsonl` next to each source. Originals are never
+and writes `<name>_r{N}.jsonl` next to each source, N being
+`CLASSIFIER_INPUT_VERSION` of the code that runs it (`_r2` for input
+v2, `_r3` for v3). Originals are never
 modified, and neither is any `*_verified.jsonl` label file.
 
     caffeinate -i uv run python scripts/rebuild_classifier_inputs.py \\
@@ -18,7 +20,8 @@ the pod's token is read in memory the same way.
 
 Fetching is resumable: each fetched message is appended to `--cache`
 (one row per id) and skipped on the next run. `--emit-only` rewrites
-the `_r2` files from the cache without touching Gmail.
+the `_r{N}` files from the cache without touching Gmail. The cache is
+per input version too (`rebuild_cache_r{N}.jsonl`).
 
 Messages Gmail no longer has: test rows are kept with their old text
 and `gmail_missing: true` (evaluated as their own group); train rows
@@ -54,8 +57,11 @@ from zashiki_warasi.gmail.exceptions import MessageNotFoundError
 _RETRIES = 4
 
 
-def r2_path(src: Path) -> Path:
-    return src.with_name(f"{src.stem}_r2{src.suffix}")
+SUFFIX = f"_r{CLASSIFIER_INPUT_VERSION}"
+
+
+def rebuilt_path(src: Path, suffix: str = SUFFIX) -> Path:
+    return src.with_name(f"{src.stem}{suffix}{src.suffix}")
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -66,7 +72,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def rebuild_row(orig: dict, cached: dict, *, is_test: bool) -> dict | None:
-    """The `_r2` row for `orig`, or None when a train row must be
+    """The rebuilt row for `orig`, or None when a train row must be
     dropped because Gmail no longer has the message."""
     if cached["gmail_missing"]:
         if not is_test:
@@ -178,7 +184,7 @@ def main() -> int:
     ap.add_argument("--train", action="append", default=[], type=Path,
                     help="train JSONL; missing rows are dropped")
     ap.add_argument("--cache", type=Path,
-                    default=Path("data/relabel/rebuild_cache_r2.jsonl"))
+                    default=Path(f"data/relabel/rebuild_cache{SUFFIX}.jsonl"))
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--limit", type=int, default=None,
                     help="fetch at most N new ids (trial run)")
@@ -186,7 +192,7 @@ def main() -> int:
                     help="code version stamped on rows (default: git HEAD); "
                          "pass the image tag when running in the pod")
     ap.add_argument("--emit-only", action="store_true",
-                    help="write _r2 files from the cache; no Gmail calls")
+                    help=f"write {SUFFIX} files from the cache; no Gmail calls")
     args = ap.parse_args()
 
     sources = [(p, True) for p in args.test] + [(p, False) for p in args.train]
@@ -229,10 +235,10 @@ def main() -> int:
             missing += row["gmail_missing"]
             out_rows.append({**row, "rebuild_sha": sha})
         if pending:
-            print(f"{src}: {pending} rows not fetched yet; _r2 not written",
+            print(f"{src}: {pending} rows not fetched yet; {SUFFIX} not written",
                   file=sys.stderr)
             continue
-        dst = r2_path(src)
+        dst = rebuilt_path(src)
         with dst.open("w", encoding="utf-8") as f:
             for row in out_rows:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")

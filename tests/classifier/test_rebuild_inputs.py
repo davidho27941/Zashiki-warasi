@@ -16,9 +16,14 @@ FETCHED = {"message_id": "m1", "gmail_missing": False, "input_text": "new",
 MISSING = {"message_id": "m1", "gmail_missing": True}
 
 
-def test_r2_path_sits_next_to_source():
-    assert rebuild.r2_path(Path("data/relabel/x.jsonl")) == Path(
-        "data/relabel/x_r2.jsonl")
+def test_rebuilt_path_sits_next_to_source():
+    assert rebuild.rebuilt_path(Path("data/relabel/x.jsonl"), "_r3") == Path(
+        "data/relabel/x_r3.jsonl")
+
+
+def test_suffix_follows_input_version():
+    from zashiki_warasi.classifier.truncation import CLASSIFIER_INPUT_VERSION
+    assert rebuild.SUFFIX == f"_r{CLASSIFIER_INPUT_VERSION}"
 
 
 def test_fetched_row_replaces_text_and_keeps_other_fields():
