@@ -123,6 +123,10 @@ def main() -> int:
                     help="per-request generation cap (thinking included); "
                          "normal mails need ~1.1-1.8k, runaway generations "
                          "past this fail fast instead of pressuring VRAM")
+    ap.add_argument("--no-thinking", action="store_true",
+                    help="send chat_template_kwargs enable_thinking=false "
+                         "(llama.cpp; ~8x faster, see design of "
+                         "fix-classifier-input-text 7.5)")
     ap.add_argument("--category-only", action="store_true",
                     help="stop the schema after `category` (much faster); "
                          "validate against the full schema on a sample "
@@ -135,9 +139,12 @@ def main() -> int:
     settings = LLMSettings(**overrides)
     schema = (category_prefix_model(taxonomy.output_model)
               if args.category_only else taxonomy.output_model)
-    model = get_chat_model(
-        settings, max_tokens=args.max_tokens,
-    ).with_structured_output(schema)
+    chat = get_chat_model(settings, max_tokens=args.max_tokens)
+    if args.no_thinking:
+        # Per-request toggle on llama.cpp; reasoning_budget / thinking:false
+        # are ignored by the server (measured 2026-10-16).
+        chat.extra_body = {"chat_template_kwargs": {"enable_thinking": False}}
+    model = chat.with_structured_output(schema)
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +152,8 @@ def main() -> int:
     if args.limit is not None:
         todo = todo[: args.limit]
     print(f"{len(todo)} to label with v2 prompt {prompt_sha8} "
-          f"(concurrency {args.concurrency})", file=sys.stderr)
+          f"(concurrency {args.concurrency}, "
+          f"thinking {'off' if args.no_thinking else 'on'})", file=sys.stderr)
 
     def classify(row: dict) -> dict:
         started = time.monotonic()
@@ -158,6 +166,7 @@ def main() -> int:
             "model": settings.model,
             "prompt_sha8": prompt_sha8,
             "schema": "category_prefix" if args.category_only else "full",
+            "thinking": not args.no_thinking,
         }
         try:
             result = model.invoke([
