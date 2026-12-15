@@ -25,6 +25,12 @@ _INVISIBLE = re.compile("[\u034f\u200b-\u200d\u2007\u2060\ufeff\u00ad]")
 # thin spaces, ...). `\r` is normalized away before this runs.
 _HSPACE = re.compile(r"[^\S\n]+")
 _SPACE_AROUND_NL = re.compile(r" ?\n ?")
+# Table residue: html2text renders layout tables as Markdown (`---|---`,
+# `| |`), and some senders' text/plain parts carry the same. A line made
+# only of pipes, dashes, colons and spaces says nothing; edge pipes on a
+# content line are dropped, inner ones kept as cell separators.
+_RULE_LINE = re.compile(r"^[ |:\-]*[|\-][ |:\-]*(?:\n|$)", re.MULTILINE)
+_EDGE_PIPES = re.compile(r"^ ?\| ?| ?\| ?$", re.MULTILINE)
 _BLANK_RUN = re.compile(r"\n{3,}")
 # Host, then an optional path that never ends on sentence punctuation,
 # so "see https://x.example/a, then" keeps its comma.
@@ -40,14 +46,17 @@ _URL = re.compile(
 
 
 def clean_text(text: str) -> str:
-    """Drop invisible characters, unescape HTML entities, collapse
-    horizontal whitespace to one space and blank-line runs to one
-    blank line. Visible characters and URLs are left untouched."""
+    """Drop invisible characters, unescape HTML entities, drop table
+    residue lines (only `|`, `-`, `:`), collapse horizontal whitespace
+    to one space and blank-line runs to one blank line. Other visible
+    characters and URLs are left untouched."""
     text = _ENTITY.sub(lambda m: html.unescape(m.group()), text)
     text = _INVISIBLE.sub("", text)
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _HSPACE.sub(" ", text)
     text = _SPACE_AROUND_NL.sub("\n", text)
+    text = _RULE_LINE.sub("", text)
+    text = _EDGE_PIPES.sub("", text)
     text = _BLANK_RUN.sub("\n\n", text)
     return text.strip()
 

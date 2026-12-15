@@ -52,6 +52,13 @@ classification and routing do not change until the cutover.
   and URLs are reduced to `(host)`. The analyze LLM gets the same
   cleaning but keeps full URLs. `laya_model_ver` gains an `-in2`
   suffix, so the shadow comparison starts a new series on deploy.
+- **Classifier input v3** (`CLASSIFIER_INPUT_VERSION=3`): `clean_text`
+  also drops table residue — lines made only of `|`, `-`, `:` that
+  html2text produces from layout tables (and some senders' text/plain
+  parts carry) — and edge pipes; inner pipes stay as cell separators.
+  The subject is cleaned too. On the rebuilt test set, 404 of 1,363
+  rows carried such residue (median 130 chars of the 1500 budget).
+  `laya_model_ver` becomes `-in3`.
 
 ### Fixed
 
