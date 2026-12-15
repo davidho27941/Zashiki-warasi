@@ -25,6 +25,7 @@ rotates (see the shadow client), never tune it silently mid-observation.
 from __future__ import annotations
 
 from zashiki_warasi.agents.verticals.html_text import html_to_text
+from zashiki_warasi.classifier.text_clean import clean_text, shorten_urls
 from zashiki_warasi.core.schemas import EmailMessage
 
 # Pinned by openspec/changes/add-laya-shadow-classifier (design D3).
@@ -33,14 +34,22 @@ from zashiki_warasi.core.schemas import EmailMessage
 # opening paragraphs where category signal concentrates.
 CLASSIFIER_BODY_PREFIX_CHARS: int = 1500
 
+# Bump on ANY change to the fallback chain, the cleaning steps or the
+# cap. The shadow client appends `-in{N}` to `laya_model_ver`, so a bump
+# opens a new comparison series; rebuilt relabel data records it as
+# `input_version`. 2 = clean_text + shorten_urls before the cap
+# (openspec fix-classifier-input-text).
+CLASSIFIER_INPUT_VERSION: int = 2
+
 
 def build_classifier_input(email: EmailMessage) -> str:
     """Return the exact text a classify engine should see for `email`.
 
     `f"{subject}\\n\\n{body_prefix}"` — body via the analyze path's
-    fallback chain, capped at `CLASSIFIER_BODY_PREFIX_CHARS`. When the
-    chain yields nothing, the subject alone is returned (no dangling
-    separator). Deterministic: same EmailMessage → same string.
+    fallback chain, then `clean_text` and `shorten_urls`, then capped at
+    `CLASSIFIER_BODY_PREFIX_CHARS`. When the cleaned body is empty, the
+    subject alone is returned (no dangling separator). Deterministic:
+    same EmailMessage → same string.
     """
     body = (
         email.body_plain
@@ -48,7 +57,7 @@ def build_classifier_input(email: EmailMessage) -> str:
         or email.snippet
         or ""
     )
-    prefix = body[:CLASSIFIER_BODY_PREFIX_CHARS]
+    prefix = shorten_urls(clean_text(body))[:CLASSIFIER_BODY_PREFIX_CHARS]
     if not prefix:
         return email.subject
     return f"{email.subject}\n\n{prefix}"

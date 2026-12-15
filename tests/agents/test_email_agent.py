@@ -375,6 +375,31 @@ class TestLLMInvocation:
         # Snippet was NOT used as fallback (HTML came first).
         assert "short preview" not in user_content
 
+    def test_body_cleaned_but_urls_kept(self, agent, mock_chat_model):
+        # openspec fix-classifier-input-text D4: analyze gets
+        # clean_text but NOT shorten_urls — the calendar vertical needs
+        # the full meeting link.
+        email = EmailMessage(
+            id="msg-clean",
+            thread_id="t-c",
+            history_id=500,
+            from_address="x@y.com",
+            subject="Invite",
+            snippet="snippet",
+            body_plain=(
+                "\u034f\u200c\u00ad " * 50
+                + "Join&nbsp;here: https://meet.google.com/abc-defg-hij"
+                + "\nPay: https://pay.example/c?id=1&region=jp&currency=JPY"
+            ),
+            received_at=datetime(2026, 12, 14, tzinfo=timezone.utc),
+        )
+        agent.handle_email(email)
+        user_content = mock_chat_model.structured.invoke.call_args.args[0][1].content
+        assert "Join here: https://meet.google.com/abc-defg-hij" in user_content
+        assert "?id=1&region=jp&currency=JPY" in user_content
+        assert "\u034f" not in user_content
+        assert "&nbsp;" not in user_content
+
     def test_plain_preferred_over_html_when_both_present(
         self, agent, mock_chat_model
     ):

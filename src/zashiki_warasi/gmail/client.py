@@ -7,6 +7,8 @@ documented for use both as Python APIs and as LangGraph LLM tools.
 from __future__ import annotations
 
 import base64
+import codecs
+import logging
 from datetime import datetime, timezone
 from email.utils import getaddresses
 from typing import Iterable, Iterator
@@ -31,8 +33,50 @@ from zashiki_warasi.observability import (
     api_call,
     gmail_api_calls_total,
     gmail_api_latency_seconds,
+    gmail_body_decode_total,
 )
 from zashiki_warasi.observability.instrumentation import record_call
+
+logger = logging.getLogger(__name__)
+
+# Declared charset label → codec (openspec fix-classifier-input-text
+# D2). Gmail's `format=full` body data is already transcoded to UTF-8
+# while part headers keep the original label, so the label is only a
+# fallback; base labels map to their compatible supersets because
+# senders emit superset-only characters (①, extended hanzi) under
+# them. Anything unlisted resolves to utf-8 — `bytes.decode` never
+# sees labels like `undefined` or `unicode_escape`.
+_CHARSET_CODECS = {
+    "utf-8": "utf-8", "utf8": "utf-8", "unicode-1-1-utf-8": "utf-8",
+    "us-ascii": "cp1252", "ascii": "cp1252",
+    "iso-8859-1": "cp1252", "latin-1": "cp1252", "latin1": "cp1252",
+    "windows-1252": "cp1252", "cp1252": "cp1252",
+    "iso-8859-15": "iso8859_15",
+    "windows-1250": "cp1250", "windows-1251": "cp1251",
+    "koi8-r": "koi8_r",
+    "iso-2022-jp": "iso2022_jp_ext",
+    "shift_jis": "cp932", "shift-jis": "cp932", "x-sjis": "cp932",
+    "sjis": "cp932", "windows-31j": "cp932", "cp932": "cp932",
+    "euc-jp": "euc_jp",
+    "big5": "cp950", "x-big5": "cp950", "cp950": "cp950",
+    "big5-hkscs": "big5hkscs",
+    "gb2312": "gb18030", "gbk": "gb18030", "x-gbk": "gb18030",
+    "gb18030": "gb18030",
+    "euc-kr": "cp949", "ks_c_5601-1987": "cp949", "cp949": "cp949",
+    "iso-2022-kr": "iso2022_kr",
+}
+
+
+def _latin1_for_undefined(exc: UnicodeError):
+    # cp1252 leaves 0x81/8D/8F/90/9D undefined; map them like latin-1
+    # so a single-byte label never fails strict decoding.
+    if not isinstance(exc, UnicodeDecodeError):
+        raise exc
+    bad = exc.object[exc.start:exc.end]
+    return bad.decode("latin-1"), exc.end
+
+
+codecs.register_error("zashiki_latin1", _latin1_for_undefined)
 
 # Bounded set of `operation` label values for the gmail_api_* metrics.
 # Adding one? Also add it to the metric family's documented labelset
@@ -383,8 +427,15 @@ class GmailClient:
     @staticmethod
     def _decode_body(data: str, part: dict) -> str:
         raw = base64.urlsafe_b64decode(data + "==")
-        charset = GmailClient._charset_from_part(part) or "utf-8"
-        return raw.decode(charset, errors="replace")
+        declared = GmailClient._charset_from_part(part)
+        text, step = decode_text(raw, declared)
+        gmail_body_decode_total.labels(step=step).inc()
+        if step == "best_effort":
+            logger.warning(
+                f"body decoded lossily: declared={declared!r} "
+                f"replacements={text.count(chr(0xFFFD))}"
+            )
+        return text
 
     @staticmethod
     def _charset_from_part(part: dict) -> str | None:
@@ -406,3 +457,43 @@ class GmailClient:
     def _first_address(cls, raw: str) -> str:
         addrs = cls._parse_addresses(raw)
         return addrs[0] if addrs else ""
+
+
+def resolve_charset(label: str | None) -> str:
+    """Codec for a declared charset label; unknown labels → utf-8."""
+    if not label:
+        return "utf-8"
+    return _CHARSET_CODECS.get(label.strip().strip('"\'').lower(), "utf-8")
+
+
+def decode_text(raw: bytes, declared: str | None) -> tuple[str, str]:
+    """Decode a text part; returns (text, step).
+
+    1. Non-ASCII bytes that are strictly valid UTF-8 → UTF-8. Gmail's
+       `format=full` data is already UTF-8 whatever the label says,
+       and legacy CJK bytes are practically never valid UTF-8.
+    2. The declared label (resolved, strict).
+    3. Both fail → each with errors="replace"; fewer U+FFFD wins
+       (declared on a tie). Pure 7-bit bytes (e.g. ISO-2022-JP with a
+       vendor extension such as ①) keep the declared decode: as UTF-8
+       they would "succeed" as raw escape sequences. Never raises.
+    """
+    non_ascii = any(b >= 0x80 for b in raw)
+    if non_ascii:
+        try:
+            return raw.decode("utf-8"), "utf8"
+        except UnicodeDecodeError:
+            pass
+    codec = resolve_charset(declared)
+    strict = "zashiki_latin1" if codec == "cp1252" else "strict"
+    try:
+        return raw.decode(codec, errors=strict), "declared"
+    except UnicodeDecodeError:
+        pass
+    by_label = raw.decode(codec, errors="replace")
+    if not non_ascii:
+        return by_label, "best_effort"
+    as_utf8 = raw.decode("utf-8", errors="replace")
+    if as_utf8.count("\ufffd") < by_label.count("\ufffd"):
+        return as_utf8, "best_effort"
+    return by_label, "best_effort"

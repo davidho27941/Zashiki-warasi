@@ -129,6 +129,8 @@ class TestSuccessPath:
             assert row.laya_error is None
             assert row.input_text.startswith("測試")
             assert row.laya_model_ver.startswith("test-v1-")
+            # fix-classifier-input-text D5: input version rotates the series.
+            assert row.laya_model_ver.endswith("-in2")
             assert row.laya_alternates[0]["cat"] == "廣告"
             assert row.taxonomy_version == "v1"
 
